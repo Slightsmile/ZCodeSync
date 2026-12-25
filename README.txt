@@ -1,20 +1,30 @@
-Z Code Model Refresher
-======================
+ZCodeSync
+=========
 
-Copy this whole folder to another Windows PC with Z Code installed. Double-click
-"Refresh Z Code Models.bat" on a PC that has Z Code installed.
+This portable folder refreshes the model lists for third-party providers in
+Z Code. Copy the complete folder to a Windows or Linux computer with Z Code
+installed, then run the launcher for that operating system:
 
-The updater uses that Windows account's own Z Code configuration and API
-keys. It does not include or copy your configuration or API keys.
+  Windows: Refresh Z Code Models.bat
+  Linux:   Refresh Z Code Models.sh
 
-Python 3 is required. The updater uses Python's standard library only and
-does not need third-party packages. If Python is missing, the launcher opens
-the official Python download page. Install Python, then start the updater
-again.
+On Linux, if needed, make the shell launcher executable with:
+  chmod +x "Refresh Z Code Models.sh"
 
-The updater checks enabled providers, previews changes, and asks before
-saving. Providers with failed or empty catalogs keep their saved model lists.
-Before changes, the updater makes a backup beside the Z Code settings and
+The launcher first looks for Python inside this folder, then checks for a
+Python 3 installation on the computer. If Python is missing, Windows tries
+to install it for the current user with winget; Linux tries the available
+apt, dnf, pacman, or zypper package manager. Package installation may ask for
+your administrator password. If automatic setup cannot run, the launcher
+opens or prints the official Python download instructions.
+
+You are not a developer if python isn't installed in your pc
+
+The updater uses only Python's standard library. It reads the current
+Windows user's or Linux user's Z Code settings and API keys; no settings or
+keys are bundled in this folder. It previews model catalog changes and asks
+before saving. Providers with disabled status, failed requests, or empty
+catalogs keep their saved lists. It backs up settings before changes and
 keeps the seven newest updater backups.
 
-If Z Code is open when the lists change, restart Z Code to reload them.
+Restart Z Code after a successful refresh if it was already open.
