@@ -4,21 +4,27 @@ Refresh model lists for third-party providers configured in Z Code.
 
 ## Run it
 
-Copy the whole folder to a Windows or Linux computer with Z Code installed.
+Copy the whole folder to a Windows, Linux, or macOS computer with Z Code installed.
 
-- **Windows:** double-click `Refresh Z Code Models.bat`.
-- **Linux:** run `./Refresh Z Code Models.sh`. If needed, first run:
+- **Windows:** double-click `windows.bat`.
+- **Linux:** run `./linux.sh`. If needed, first run:
 
   ```sh
-  chmod +x "Refresh Z Code Models.sh"
+  chmod +x linux.sh
+  ```
+- **macOS:** run `./mac.command` from Terminal. If needed, first run:
+
+  ```sh
+  chmod +x mac.command
   ```
 
 The launcher looks for Python 3 bundled in this folder, then checks for an
 existing Python installation. If none is available, it tries the platform's
 usual installation method. Windows uses `winget`; Linux supports `apt`,
-`dnf`, `pacman`, and `zypper`. Linux package installation may ask for your
-administrator password. If automatic setup is unavailable, install Python 3
-from [python.org](https://www.python.org/downloads/) and run the launcher again.
+`dnf`, `pacman`, and `zypper`; macOS uses Homebrew when it is installed.
+Package installation may ask for your administrator password. If automatic
+setup is unavailable, install Python 3 from
+[python.org](https://www.python.org/downloads/) and run the launcher again.
 
 If Python is missing, the launcher displays:
 
