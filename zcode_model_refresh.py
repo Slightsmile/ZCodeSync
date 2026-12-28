@@ -6,8 +6,8 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import sys
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,6 +15,82 @@ import urllib.request
 
 BACKUP_PREFIX = "provider_config.before-manual-model-refresh-"
 MAX_RESPONSE = 8 * 1024 * 1024
+
+
+class NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Let urllib report the 3xx as an HTTPError, never send a second request.
+        return None
+
+
+def _windows_private_fd(path):
+    """Create a new file with a protected, current-user-only Windows ACL."""
+    import ctypes as ct
+    from ctypes import wintypes as wt
+    import msvcrt
+
+    class SecurityAttributes(ct.Structure):
+        _fields_ = [('length', wt.DWORD), ('descriptor', wt.LPVOID), ('inherit', wt.BOOL)]
+
+    security = ct.WinDLL('advapi32', use_last_error=True)
+    kernel = ct.WinDLL('kernel32', use_last_error=True)
+    create = kernel.CreateFileW
+    create.restype = wt.HANDLE
+    create.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ct.POINTER(SecurityAttributes),
+                       wt.DWORD, wt.DWORD, wt.HANDLE]
+
+    # GetCurrentProcessToken() is the pseudo-handle -4. TOKEN_USER starts with a SID pointer.
+    token = wt.HANDLE(-4)
+    size = wt.DWORD()
+    security.GetTokenInformation(token, 1, None, 0, ct.byref(size))
+    user = ct.create_string_buffer(size.value)
+    if not security.GetTokenInformation(token, 1, user, size, ct.byref(size)):
+        raise ct.WinError(ct.get_last_error())
+    sid = wt.LPWSTR()
+    if not security.ConvertSidToStringSidW(wt.LPVOID.from_buffer(user), ct.byref(sid)):
+        raise ct.WinError(ct.get_last_error())
+    descriptor = wt.LPVOID()
+    try:
+        # Protected DACL: do not inherit permissions from the parent directory.
+        acl = f'D:P(A;;FA;;;{sid.value})'
+        if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                acl, 1, ct.byref(descriptor), None):
+            raise ct.WinError(ct.get_last_error())
+        attrs = SecurityAttributes(ct.sizeof(SecurityAttributes), descriptor, False)
+        # GENERIC_WRITE, no sharing, CREATE_NEW, FILE_ATTRIBUTE_NORMAL
+        handle = create(str(path), 0x40000000, 0, ct.byref(attrs), 1, 0x80, None)
+        if handle == wt.HANDLE(-1).value:
+            raise ct.WinError(ct.get_last_error())
+    finally:
+        kernel.LocalFree(descriptor)
+        kernel.LocalFree(sid)
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+    except BaseException:
+        kernel.CloseHandle(wt.HANDLE(handle))
+        raise
+
+
+def create_private_file(path):
+    """Apply permissions at creation, before any settings or credentials are written."""
+    if os.name == 'nt':
+        fd = _windows_private_fd(path)
+    else:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    return os.fdopen(fd, 'wb')
+
+
+def write_private_file(path, data):
+    stream = create_private_file(path)
+    try:
+        with stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        # Only remove a file we created, never an existing backup on a name collision.
+        path.unlink(missing_ok=True)
+        raise
 
 
 def find_config():
@@ -60,7 +136,7 @@ def catalog(provider):
         headers["Authorization"] = "Bearer " + key
 
     ids, cursors, query = [], set(), ""
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler())
+    opener = urllib.request.build_opener(NoRedirects())
     for _ in range(30):
         request = urllib.request.Request(url + query, headers=headers)
         try:
@@ -72,9 +148,14 @@ def catalog(provider):
                 return None, "catalog response is too large"
             data = json.loads(raw)
         except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                exc.close()
+                return None, f"HTTP {exc.code} (redirect blocked; check the base URL)"
             code = ""
             try:
                 body = json.loads(exc.read(8192))
+                if not isinstance(body, dict):
+                    return None, f"HTTP {exc.code}"
                 error = body.get("error")
                 code = body.get("code") or (
                     error.get("code") or error.get("type")
@@ -82,6 +163,8 @@ def catalog(provider):
                 )
             except (ValueError, OSError):
                 pass
+            finally:
+                exc.close()
             if isinstance(code, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", code):
                 return None, f"HTTP {exc.code} ({code})"
             return None, f"HTTP {exc.code}"
@@ -215,26 +298,24 @@ def main():
 
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup = config_path.with_name(BACKUP_PREFIX + stamp + ".json.bak")
-    fd, temporary_name = tempfile.mkstemp(prefix="provider_config.", suffix=".tmp",
-                                          dir=config_path.parent)
-    temporary = pathlib.Path(temporary_name)
+    temporary = config_path.with_name(f"provider_config.{secrets.token_hex(12)}.tmp")
     try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(output)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if config_path.read_bytes() != original_bytes:
-            print("Z Code settings changed during the refresh. Nothing was saved.")
-            return 1
-        with backup.open("xb") as stream:
-            stream.write(original_bytes)
-        if config_path.read_bytes() != original_bytes:
-            backup.unlink(missing_ok=True)
-            print("Z Code settings changed before save. Nothing was saved.")
-            return 1
-        os.replace(temporary, config_path)
-    finally:
-        temporary.unlink(missing_ok=True)
+        write_private_file(temporary, output)
+        try:
+            if config_path.read_bytes() != original_bytes:
+                print("Z Code settings changed during the refresh. Nothing was saved.")
+                return 1
+            write_private_file(backup, original_bytes)
+            if config_path.read_bytes() != original_bytes:
+                backup.unlink(missing_ok=True)
+                print("Z Code settings changed before save. Nothing was saved.")
+                return 1
+            os.replace(temporary, config_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"Could not save settings securely ({type(exc).__name__}). Check file permissions and disk space.")
+        return 1
 
     backups = sorted(config_path.parent.glob(BACKUP_PREFIX + "*.json.bak"),
                      key=lambda item: item.stat().st_mtime, reverse=True)

@@ -1,0 +1,21 @@
+# Z Code settings, local copies, backups, and temporary writes
+.zcode/
+provider_config.json
+provider_config.*.json
+provider_config.*.tmp
+*.bak
+
+# Local credentials and private keys
+.env
+.env.*
+!.env.example
+secrets.json
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python cache
+__pycache__/
+*.py[cod]
