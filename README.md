@@ -8,6 +8,7 @@
 
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue)
 ![Stdlib only](https://img.shields.io/badge/dependencies-none%20(stdlib%20only)-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-yellow)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
 </div>
@@ -159,6 +160,10 @@ Uses temporary settings, dummy keys, simulated responses — checks redirects bl
 - Only refreshes model lists for providers already configured in Z Code — it doesn't add new providers or manage API keys.
 - Depends on providers exposing a compatible catalog endpoint; providers that don't are skipped.
 - A workaround, not a replacement for native auto-fetch in Z Code (see [#659](https://github.com/zai-org/feedback/issues/659)).
+
+## License
+
+[MIT](LICENSE) © 2026 MD. Mohiuddin Ahmed
 
 ## Contributing
 
