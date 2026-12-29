@@ -1,27 +1,58 @@
+<div align="center">
+
 # ZCodeSync
 
-ZCodeSync refreshes the model lists for third-party providers you already use in Z Code. It compares each provider's live catalog with your saved models and asks before writing changes. It does not install models or add providers.
+**Keep your third-party provider model lists in Z Code fresh — safely.**
 
-Run ZCodeSync from any folder. It automatically finds the current user's **Z Code settings**, not the application executable. You don't need to copy files into the Z Code installation directory or paste API keys into the updater.
+*Providers add new models all the time. ZCodeSync fetches each provider's live catalog, shows you exactly what changed, and only writes after you say yes.*
 
-## Quick start
+![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue)
+![Stdlib only](https://img.shields.io/badge/dependencies-none%20(stdlib%20only)-brightgreen)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-1. Open Z Code and configure at least one supported provider with an API key and an HTTPS base URL. Close Z Code before refreshing to avoid competing writes.
-2. Download or clone this repository. Keep the launcher and [zcode_model_refresh.py](zcode_model_refresh.py) together. Run the launcher as the same user who runs Z Code.
+</div>
 
-   | Platform | Run from the project folder |
-   | --- | --- |
-   | Windows | Double-click `windows.bat` |
-   | Linux | `sh linux.sh` |
-   | macOS | `sh mac.command` in Terminal |
+---
 
-3. Review the counts for each provider. Type `y` or `yes` to save **all** proposed changes, or press **Enter** to cancel. Reopen Z Code after saving.
+## The problem
 
-The updater needs Python 3.8 or newer and uses only the standard library. If you already have Python, you can skip the launcher and run `py -3 zcode_model_refresh.py` on Windows or `python3 zcode_model_refresh.py` on Linux and macOS.
+When you use a third-party provider in [Z Code](https://github.com/zai-org/ZCode), its model list is a snapshot from whenever you configured it. Providers ship new models, rename old ones, and retire others — but your saved list never updates itself. You end up manually editing provider settings, or missing models you already have access to.
 
-The launchers check for a portable Python runtime in `python/` or `runtime/`, then look for an installed interpreter. If Python is missing, they may try to install it using `winget` on Windows, `apt-get`, `dnf`, `pacman`, or `zypper` on Linux, or Homebrew on macOS. Installation may require administrator approval. If setup fails, [install Python](https://www.python.org/downloads/) and try again.
+This is a known gap: see [zai-org/feedback#659](https://github.com/zai-org/feedback/issues/659), requesting auto-fetch of provider models. Until that's built in, ZCodeSync does it from the outside — carefully.
 
-## Reading the preview
+## What it does
+
+- 🔍 **Reads your existing Z Code provider settings** — no re-entering API keys or base URLs
+- 🌐 **Fetches each provider's live model catalog** using the credentials already saved in Z Code
+- 🔀 **Compares live vs. saved** and previews the difference before touching anything
+- ✋ **Asks before writing** — nothing changes without your explicit confirmation
+- 💾 **Backs up first** — keeps the 7 newest backups, so you can always undo
+- 🔒 **Private by design** — your API keys never leave your machine except to the provider they belong to
+- 📦 **Zero dependencies** — Python 3.8+ standard library only, nothing to `pip install`
+
+## Quick start (30 seconds)
+
+**You need:** Python 3.8 or newer, and Z Code with at least one third-party provider already configured.
+
+Clone or download this repo, then run the launcher for your OS:
+
+| OS | Run |
+|---|---|
+| Windows | Double-click `windows.bat` |
+| macOS | Double-click `mac.command` |
+| Linux | `./linux.sh` |
+
+Or run it directly anywhere:
+
+```bash
+python zcode_model_refresh.py
+```
+
+That's it. The tool finds your settings, checks each provider, shows a preview, and asks before saving.
+
+## What you'll see
+
+A preview of counts per provider before anything is written, for example:
 
 ```text
 Z Code model catalog check
@@ -33,55 +64,110 @@ Z Code model catalog check
 Save changes for 1 provider(s)? [y/N]
 ```
 
-Here, Example API would gain two models and lose one. The preview shows **counts, not model IDs**. If there are no verified changes, the updater exits without asking you to save. Check each provider's status: a skipped provider is not necessarily up to date.
+Type `y` or `yes` to save **all** proposed changes, press **Enter** to cancel. Close Z Code before refreshing and reopen it after saving. Answer `y` to write the refreshed list (a backup is made first), or anything else to leave your settings untouched.
 
-- **New models** are enabled and appended in catalog order. Duplicate catalog IDs are counted once.
-- **Retained models** keep their settings, including disabled states, and their relative order. The updater also preserves custom ordering where available.
-- **Removed models** disappear from the saved list when the provider no longer advertises them. If the catalog omits your default model, the updater keeps that provider's entire saved list instead.
+## How it works
+
+```mermaid
+flowchart LR
+    A[Find Z Code settings<br/>~/.zcode/v2/provider_config.json] --> B[Read saved providers<br/>base URL + API key]
+    B --> C[Fetch live catalog<br/>from each provider]
+    C --> D[Compare live vs. saved]
+    D --> E{Preview changes<br/>+ ask you}
+    E -- No --> F[Exit, nothing written]
+    E -- Yes --> G[Backup settings<br/>keep 7 newest]
+    G --> H[Write refreshed<br/>model lists]
+```
+
+1. **Discover** — locates your Z Code provider settings (see [Settings discovery](#settings-discovery)).
+2. **Fetch** — queries each provider's model catalog endpoint with your saved credentials.
+3. **Compare** — diffs the live catalog against your saved model list.
+4. **Preview & confirm** — shows added/removed counts per provider and waits for your approval.
+5. **Backup & write** — saves a timestamped backup, then writes the updated lists.
+
+## Safety guarantees
+
+| Guarantee | How |
+|---|---|
+| Never writes without asking | Every run previews changes and requires confirmation |
+| Always undoable | Timestamped backup before each write; 7 newest kept |
+| No credential leakage | Keys are read from your local settings and sent only to their own provider |
+| No surprise installs | Python standard library only — audit the single script yourself |
+| Redirect-safe | Catalog requests that redirect unexpectedly are blocked rather than followed blindly |
 
 ## Provider compatibility
 
-The updater reads the API type from Z Code. Each provider must use API-key authentication and an HTTPS base URL without embedded credentials, a query string, or a fragment.
+Each provider must use API-key authentication and an HTTPS base URL without embedded credentials, query string, or fragment.
 
 | Z Code API type | Catalog endpoint |
-| --- | --- |
+|---|---|
 | `openai-chat-completions` | Appends `/models` to the configured base URL |
 | `openai-responses` | Appends `/models` to the configured base URL |
 | `anthropic-messages` | Appends `/v1/models`, or `/models` if the base URL already ends in `/v1` |
 
-For example, an OpenAI-compatible provider that serves `/v1/models` needs a base URL ending in `/v1`. The updater expects a JSON `data` array of objects with string `id` fields. It follows `has_more` cursor pagination for up to 30 pages, with an 8 MiB limit per response.
+An OpenAI-compatible provider serving `/v1/models` needs a base URL ending in `/v1`. The updater expects a JSON `data` array of objects with string `id` fields, follows `has_more` pagination up to 30 pages, 8 MiB per response. Disabled providers, manual-rule providers, and mismatched saved IDs/rules are skipped; failed/empty/invalid catalogs keep the saved list while other providers still update. New models are enabled and appended in catalog order; retained models keep settings, disabled states, and order; removed models disappear — unless your default model is missing from the catalog, in which case that provider's whole saved list is kept.
 
-The updater skips disabled providers, providers with manual model rules, and providers whose saved model IDs and rules do not match. It keeps the saved list if a request fails, the catalog is empty or invalid, or it detects unsupported pagination. Other eligible providers can still be updated.
+## Settings discovery
 
-## How ZCodeSync finds your settings
+By default, ZCodeSync looks for your Z Code provider settings at:
 
-ZCodeSync looks for `~/.zcode/v2/provider_config.json` in your home directory first. On Windows, it also checks `%APPDATA%` and then `%LOCALAPPDATA%`, looking under `ZCode\v2\` and `Z Code\v2\` in each. It uses the first matching file.
+```text
+~/.zcode/v2/provider_config.json
+```
 
-If no settings file is found, open Z Code, save a provider, and run the updater under the same OS account. A configuration stored outside these locations is not detected automatically.
+On Windows it also checks `%APPDATA%` and `%LOCALAPPDATA%`, under `ZCode\v2\` and `Z Code\v2\`, using the first match. Run it as the same user who runs Z Code, from any folder — no copying files into the Z Code install directory, no pasting API keys into the updater. Launchers check for portable Python in `python/` or `runtime/`, then an installed interpreter; if Python is missing they may try `winget` / `apt-get` / `dnf` / `pacman` / `zypper` / Homebrew (may need admin approval).
 
-## Backups and recovery
+## Backup & undo
 
-Before saving, the updater verifies the new JSON, checks that the original file has not changed during the refresh, and creates a timestamped backup beside it. It replaces the settings file atomically and keeps the seven newest updater backups.
+Before every write, ZCodeSync saves a backup of your settings and keeps the **7 newest** backups (older ones are pruned). To undo a refresh, copy the `provider_config.before-manual-model-refresh-*.json.bak` backup (UTC timestamp) over `provider_config.json` with Z Code closed, then reopen it. Restoring rolls back the entire file, including API key/provider changes since. Before saving, the updater verifies the new JSON, checks the original hasn't changed mid-refresh, replaces atomically, and stops without writing if the backup fails.
 
-If the updater cannot create the backup, it stops without replacing your settings. After a successful save, it prints the backup path.
+## Privacy
 
-**To undo a refresh:**
+- Your API keys stay on your machine. They are read from your local Z Code settings and used only to authenticate catalog requests **to the provider they belong to**.
+- No telemetry, no analytics, no third-party servers.
+- The whole tool is one Python file (`zcode_model_refresh.py`) using only the standard library — read it before you run it, that's the point.
+- `test_privacy.py` contains tests covering the privacy-sensitive behavior.
 
-1. Close Z Code and make a private copy of the current `provider_config.json`.
-2. Find the `provider_config.before-manual-model-refresh-*.json.bak` file for the refresh you want to undo. The timestamp in the filename is in UTC.
-3. Copy that backup over `provider_config.json`, then reopen Z Code.
+## FAQ / Troubleshooting
 
-Restoring a backup rolls back the **entire file**, including any API key or provider changes made since that backup.
+**"No settings found"**
+Z Code isn't installed yet, or no third-party provider has been configured, so `~/.zcode/v2/provider_config.json` doesn't exist. Add a provider in Z Code first, then re-run.
 
-## Privacy and API keys
+**A provider's catalog comes back empty**
+The provider may not expose a model-list endpoint, or it returned an empty/unexpected response. That provider is skipped — your saved list for it is left as-is.
 
-- ZCodeSync reads API keys from your local settings and sends each key to its configured provider over HTTPS to fetch the model catalog. Only configure providers you trust.
-- The updater does not follow redirects. If you see `redirect blocked`, check the provider's official catalog endpoint and update the base URL in Z Code. The saved list stays unchanged.
-- New backups and replacement settings files are created with current-user-only permissions (a protected Windows ACL or mode `0600` on Linux and macOS). This does not change permissions on older backups or encrypt their contents.
-- Settings and backups can contain plaintext API keys. The repository's `.gitignore` excludes common settings, backup, and secret files, but it does not protect files already tracked by Git. Do not share these files in bug reports.
+**"Redirect blocked"**
+For safety, ZCodeSync refuses to follow unexpected redirects when fetching catalogs (a redirect could send your API key somewhere it shouldn't go). If your provider legitimately redirects its catalog endpoint, check the base URL saved in Z Code and update it to the final URL.
 
-## Running the privacy tests
+**My default model is missing from the catalog**
+ZCodeSync keeps that provider's entire saved list instead of removing your default. Check the provider's catalog/base URL in Z Code.
 
-From the project folder, run `py -3 -m unittest -v` on Windows or `python3 -m unittest -v` on Linux and macOS.
+**Will this break my Z Code setup?**
+It only updates provider model lists, only after showing you the diff and getting your confirmation, and only after taking a backup. If anything looks wrong, restore the backup.
 
-[The tests](test_privacy.py) use temporary settings, dummy keys, and simulated provider responses. They check that redirects are blocked, new files have restricted permissions, existing files cannot be overwritten during backup creation, and a failed backup leaves the original settings intact. They do not contact live providers or read your Z Code settings.
+## Tests
+
+```bash
+py -3 -m unittest -v   # Windows
+python3 -m unittest -v  # Linux/macOS
+```
+
+Uses temporary settings, dummy keys, simulated responses — checks redirects blocked, restricted permissions (`0600` / protected Windows ACL), backup overwrite protection, failed backup leaves original intact. Never contacts live providers or reads your settings. Note: settings/backups can contain plaintext API keys — never share them in bug reports.
+
+## Limitations
+
+- Only refreshes model lists for providers already configured in Z Code — it doesn't add new providers or manage API keys.
+- Depends on providers exposing a compatible catalog endpoint; providers that don't are skipped.
+- A workaround, not a replacement for native auto-fetch in Z Code (see [#659](https://github.com/zai-org/feedback/issues/659)).
+
+## Contributing
+
+Issues and pull requests welcome — especially reports of providers whose catalogs don't parse, with the (key-free) response shape if you can share it. **Never paste API keys in issues.**
+
+---
+
+<div align="center">
+
+Built by [Slightsmile](https://github.com/Slightsmile) · Not affiliated with Z Code / Z.ai
+
+</div>
